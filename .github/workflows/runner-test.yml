@@ -27,3 +27,7 @@ jobs:
           swapon --show
           echo "===== ARCHITECTURE ====="
           uname -m
+          echo "===== LARGE DIRECTORIES ====="
+          sudo du -xhd1 /usr /opt /home /mnt 2>/dev/null | sort -h | tail -30
+          echo "===== FINAL DISK SPACE ====="
+          df -h /
