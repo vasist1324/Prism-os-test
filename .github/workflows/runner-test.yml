@@ -31,3 +31,9 @@ jobs:
           sudo du -xhd1 /usr /opt /home /mnt 2>/dev/null | sort -h | tail -30
           echo "===== FINAL DISK SPACE ====="
           df -h /
+          echo "===== USR LOCAL ====="
+          sudo du -xhd1 /usr/local 2>/dev/null | sort -h | tail -20
+          echo "===== USR SHARE ====="
+          sudo du -xhd1 /usr/share 2>/dev/null | sort -h | tail -20
+          echo "===== OPT ====="
+          sudo du -xhd1 /opt 2>/dev/null | sort -h | tail -20
