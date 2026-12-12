@@ -1,0 +1,29 @@
+
+name: Prism Cloud Runner Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    steps:
+      - name: Check computer specifications
+        run: |
+          echo "===== PROCESSOR ====="
+          lscpu
+          echo "===== RAM ====="
+          free -h
+          echo "===== STORAGE ====="
+          df -h
+          echo "===== SYSTEM ====="
+          uname -a
+          echo "===== SWAP ====="
+          swapon --show
+          echo "===== ARCHITECTURE ====="
+          uname -m
