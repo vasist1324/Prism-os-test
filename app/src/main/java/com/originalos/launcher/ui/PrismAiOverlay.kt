@@ -256,60 +256,6 @@ fun PrismAiOverlay(
         }
     }
 
-    fun executeLocalCommand(raw: String) {
-        if (raw.isBlank()) return
-        val normalized = PrismAiCore.normalize(raw)
-
-        val queuedCloudCommands = pendingCloudCommands
-        if (queuedCloudCommands != null) {
-            if (normalized in setOf("yes", "confirm", "do it", "go ahead", "run it")) {
-                pendingCloudCommands = null
-                addReply("Confirmed. Running the approved Prism actions.")
-                executeRoutine(queuedCloudCommands)
-                return
-            }
-            if (normalized in setOf("no", "cancel", "stop", "never mind")) {
-                pendingCloudCommands = null
-                addReply("Cloud-proposed actions cancelled. No device action was run.")
-                return
-            }
-            pendingCloudCommands = null
-        }
-
-        val queuedRoutine = pendingRoutine
-        if (queuedRoutine != null) {
-            if (normalized in setOf("yes", "confirm", "do it", "go ahead", "run it")) {
-                pendingRoutine = null
-                executeRoutine(queuedRoutine)
-                return
-            }
-            if (normalized in setOf("no", "cancel", "stop", "never mind")) {
-                pendingRoutine = null
-                addReply("Routine cancelled. No changes were made.")
-                return
-            }
-            pendingRoutine = null
-        }
-
-        val pending = pendingMode
-        if (pending != null && normalized in setOf("yes", "confirm", "do it", "switch", "go ahead")) {
-            onPrismModeChange(pending)
-            addReply("Confirmed. Prism Mode is now ${pending.title}.")
-            pendingMode = null
-            return
-        }
-        if (pending != null && normalized in setOf("no", "cancel", "stop", "never mind")) {
-            addReply("Mode change cancelled. ${activePrismMode.title} mode remains active.")
-            pendingMode = null
-            return
-        }
-        if (pending != null) pendingMode = null
-
-        val rememberedCommand = learnedAliases[normalized]
-        val command = PrismAiCore.parse(rememberedCommand ?: raw, apps)
-        executeParsedCommand(command)
-    }
-
     fun executeParsedCommand(command: PrismAiCore.Command) {
         when (command) {
             is PrismAiCore.Command.TeachAlias -> {
@@ -394,6 +340,60 @@ fun PrismAiOverlay(
         }
     }
 
+    fun executeLocalCommand(raw: String) {
+        if (raw.isBlank()) return
+        val normalized = PrismAiCore.normalize(raw)
+
+        val queuedCloudCommands = pendingCloudCommands
+        if (queuedCloudCommands != null) {
+            if (normalized in setOf("yes", "confirm", "do it", "go ahead", "run it")) {
+                pendingCloudCommands = null
+                addReply("Confirmed. Running the approved Prism actions.")
+                executeRoutine(queuedCloudCommands)
+                return
+            }
+            if (normalized in setOf("no", "cancel", "stop", "never mind")) {
+                pendingCloudCommands = null
+                addReply("Cloud-proposed actions cancelled. No device action was run.")
+                return
+            }
+            pendingCloudCommands = null
+        }
+
+        val queuedRoutine = pendingRoutine
+        if (queuedRoutine != null) {
+            if (normalized in setOf("yes", "confirm", "do it", "go ahead", "run it")) {
+                pendingRoutine = null
+                executeRoutine(queuedRoutine)
+                return
+            }
+            if (normalized in setOf("no", "cancel", "stop", "never mind")) {
+                pendingRoutine = null
+                addReply("Routine cancelled. No changes were made.")
+                return
+            }
+            pendingRoutine = null
+        }
+
+        val pending = pendingMode
+        if (pending != null && normalized in setOf("yes", "confirm", "do it", "switch", "go ahead")) {
+            onPrismModeChange(pending)
+            addReply("Confirmed. Prism Mode is now ${pending.title}.")
+            pendingMode = null
+            return
+        }
+        if (pending != null && normalized in setOf("no", "cancel", "stop", "never mind")) {
+            addReply("Mode change cancelled. ${activePrismMode.title} mode remains active.")
+            pendingMode = null
+            return
+        }
+        if (pending != null) pendingMode = null
+
+        val rememberedCommand = learnedAliases[normalized]
+        val command = PrismAiCore.parse(rememberedCommand ?: raw, apps)
+        executeParsedCommand(command)
+    }
+
     fun cloudSystemPrompt(): String = """
         You are Prism AI, the assistant for the Prism Android launcher. Be calm, direct and useful.
         Return exactly one JSON object with two keys: {"reply":"short human response","commands":["command 1"]}.
@@ -457,8 +457,9 @@ fun PrismAiOverlay(
                     addReply("I understood the request, but Prism blocked the proposed action because it isn't in the supported, verified command set. No device action was run.")
                 } else {
                     if (result.plan.reply.isNotBlank()) addReply(result.plan.reply)
-                    if (safeCommands.isNotEmpty()) {
-                        pendingCloudCommands = safeCommands
+                    val approvedCommands = safeCommands.orEmpty()
+                    if (approvedCommands.isNotEmpty()) {
+                        pendingCloudCommands = approvedCommands
                         val proposedActions = result.plan.commands.joinToString("\n") { "• $it" }
                         addReply("Before I do anything, review these cloud-proposed actions:\n$proposedActions\n\nReply \"confirm\" to run them, or \"cancel\" to do nothing.")
                     }
