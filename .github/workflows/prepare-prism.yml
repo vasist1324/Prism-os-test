@@ -19,7 +19,7 @@ jobs:
     steps:
       - name: Check out Prism
         uses: actions/checkout@v4
-      - name: Set up Java 17
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin

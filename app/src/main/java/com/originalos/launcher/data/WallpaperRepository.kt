@@ -66,6 +66,16 @@ class WallpaperRepository(context: Context) {
 
     fun loadDarkTheme(): Boolean = prefs.getBoolean(KEY_DARK_THEME, true)
 
+    fun loadThemeId(): String {
+        // Migrate existing installations without changing their saved appearance.
+        return prefs.getString(KEY_THEME_ID, null)
+            ?: if (loadDarkTheme()) THEME_OBSIDIAN else THEME_ICE
+    }
+
+    fun saveThemeId(themeId: String) {
+        prefs.edit().putString(KEY_THEME_ID, themeId).apply()
+    }
+
     fun saveDarkTheme(isDark: Boolean) {
         prefs.edit().putBoolean(KEY_DARK_THEME, isDark).apply()
     }
@@ -108,6 +118,9 @@ class WallpaperRepository(context: Context) {
 
     companion object {
         private const val KEY_DARK_THEME = "is_dark_theme"
+        private const val KEY_THEME_ID = "prism_theme_id"
+        private const val THEME_OBSIDIAN = "obsidian"
+        private const val THEME_ICE = "ice"
         private const val KEY_WALLPAPER_TYPE = "wallpaper_type"
         private const val KEY_WALLPAPER_ID = "wallpaper_builtin_id"
         private const val KEY_WALLPAPER_URI = "wallpaper_uri"
