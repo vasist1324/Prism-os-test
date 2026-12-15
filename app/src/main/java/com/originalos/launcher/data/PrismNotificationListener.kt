@@ -11,6 +11,8 @@ import android.provider.Settings
 data class PrismNotification(
     val key: String,
     val appName: String,
+    val packageName: String,
+    val groupKey: String,
     val title: String,
     val message: String,
     val timestamp: Long,
@@ -42,6 +44,8 @@ class PrismNotificationListener : NotificationListenerService() {
                 PrismNotification(
                     key = sbn.key,
                     appName = app,
+                    packageName = sbn.packageName,
+                    groupKey = if (sbn.isGroup) (sbn.groupKey ?: sbn.packageName) else sbn.packageName,
                     title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(),
                     message = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
                         ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty(),
@@ -59,6 +63,14 @@ class PrismNotificationListener : NotificationListenerService() {
         @Volatile private var current: List<PrismNotification> = emptyList()
 
         fun currentNotifications(): List<PrismNotification> = synchronized(lock) { current }
+
+        fun dismiss(key: String) {
+            runCatching { instance?.cancelNotification(key) }
+        }
+
+        fun dismissAll() {
+            runCatching { instance?.cancelAllNotifications() }
+        }
 
         fun isAccessGranted(context: Context): Boolean {
             val enabled = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")

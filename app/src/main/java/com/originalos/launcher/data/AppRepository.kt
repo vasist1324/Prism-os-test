@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import android.view.WindowManager
 
 sealed interface AppLaunchResult {
@@ -42,6 +44,17 @@ class AppRepository(private val context: Context) {
     fun launchApp(app: AppEntry): Boolean {
         return runCatching {
             context.startActivity(createLaunchIntent(app))
+            true
+        }.getOrDefault(false)
+    }
+
+    fun openAppInfo(app: AppEntry): Boolean {
+        return runCatching {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:${app.packageName}")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
             true
         }.getOrDefault(false)
     }

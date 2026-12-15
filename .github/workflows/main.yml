@@ -1,4 +1,3 @@
-
 name: Build Prism Launcher
 
 on:
@@ -6,32 +5,54 @@ on:
   push:
     branches:
       - main
+      - feat/prism-ai-cloud-agent
+  pull_request:
+    branches:
+      - main
 
 permissions:
   contents: read
 
-jobs:
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+concurrency:
+  group: prism-launcher-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
-      - name: Get Prism source code
-        uses: actions/checkout@v4
+      - name: Check out Prism source
+        uses: actions/checkout@v5
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
-      - name: Make Gradle executable
-        run: chmod +x gradlew
+      - name: Install Android SDK 36
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          test -x "$SDKMANAGER"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
 
-      - name: Build and test Prism
-        run: ./gradlew testDebugUnitTest assembleDebug
+      - name: Validate Gradle wrapper
+        run: chmod +x gradlew && ./gradlew --version
 
-      - name: Upload Prism APK
+      - name: Run unit tests and build debug APK
+        run: ./gradlew testDebugUnitTest assembleDebug --console=plain
+
+      - name: Upload Prism debug APK
         uses: actions/upload-artifact@v4
         with:
           name: Prism-Launcher-APK
