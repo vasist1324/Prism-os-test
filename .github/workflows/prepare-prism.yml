@@ -43,8 +43,10 @@ jobs:
           else
             echo "Source import already completed; building current branch."
           fi
-      - name: Install Android SDK 36
-        uses: android-actions/setup-android@v3
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
       - name: Install required SDK packages
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - name: Run unit tests and build Prism APK
