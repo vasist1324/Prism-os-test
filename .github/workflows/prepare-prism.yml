@@ -28,9 +28,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ -f prism-source-delta.tar.xz ]; then
+          if [ -f prism-source-delta.tar.xz.b64 ]; then
+            base64 --decode prism-source-delta.tar.xz.b64 > prism-source-delta.tar.xz
             tar -xJf prism-source-delta.tar.xz -C "$GITHUB_WORKSPACE"
-            rm -f prism-source-delta.tar.xz
+            rm -f prism-source-delta.tar.xz prism-source-delta.tar.xz.b64
             chmod +x gradlew
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
