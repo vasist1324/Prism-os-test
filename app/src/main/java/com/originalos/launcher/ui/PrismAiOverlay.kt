@@ -81,9 +81,17 @@ fun PrismAiOverlay(
     var pendingRoutine by remember { mutableStateOf<List<PrismAiCore.Command>?>(null) }
 
     LaunchedEffect(preferences) {
-        preferences.all.forEach { (key, value) ->
-            if (key.startsWith("alias:") && value is String) learnedAliases[key.removePrefix("alias:")] = value
-        }
+        preferences.all.entries
+            .filter { it.key.startsWith("alias:") && it.value is String }
+            .take(PrismAiCore.MAX_ALIAS_COUNT)
+            .forEach { (key, value) ->
+                val phrase = key.removePrefix("alias:")
+                val command = value as String
+                if (phrase.length <= PrismAiCore.MAX_ALIAS_PHRASE_LENGTH &&
+                    command.length <= PrismAiCore.MAX_ALIAS_COMMAND_LENGTH) {
+                    learnedAliases[phrase] = command
+                }
+            }
     }
     LaunchedEffect(Unit) {
         if (messages.isEmpty()) messages.add(
@@ -159,7 +167,9 @@ fun PrismAiOverlay(
                     target is PrismAiCore.Command.TeachAlias || target is PrismAiCore.Command.ForgetAlias ||
                     target is PrismAiCore.Command.ListAliases || target is PrismAiCore.Command.ClearAliases ||
                     target is PrismAiCore.Command.Greeting || target is PrismAiCore.Command.Help
-                if (invalid || (target is PrismAiCore.Command.Routine && !PrismAiCore.isValidRoutine(target.steps))) {
+                val safeSize = learnedAliases.containsKey(key) || learnedAliases.size < PrismAiCore.MAX_ALIAS_COUNT
+                if (invalid || !PrismAiCore.isSafeAlias(command.phrase, command.command, if (safeSize) 0 else PrismAiCore.MAX_ALIAS_COUNT) ||
+                    !safeSize || (target is PrismAiCore.Command.Routine && !PrismAiCore.isValidRoutine(target.steps))) {
                     reply("I can only learn supported Prism commands and safe routines.")
                 } else {
                     learnedAliases[key] = command.command
