@@ -8,6 +8,19 @@ import java.util.Locale
  * It only routes to explicitly supported launcher and Android Settings actions.
  */
 object PrismAiCore {
+    // Alias memory is intentionally bounded: tiny local preferences, never an unbounded data store.
+    const val MAX_ALIAS_COUNT = 200
+    const val MAX_ALIAS_PHRASE_LENGTH = 64
+    const val MAX_ALIAS_COMMAND_LENGTH = 256
+
+    fun isSafeAlias(phrase: String, command: String, existingCount: Int): Boolean {
+        val normalizedPhrase = normalize(phrase)
+        return normalizedPhrase.isNotBlank() &&
+            normalizedPhrase.length <= MAX_ALIAS_PHRASE_LENGTH &&
+            command.isNotBlank() &&
+            command.length <= MAX_ALIAS_COMMAND_LENGTH &&
+            (existingCount < MAX_ALIAS_COUNT)
+    }
     sealed interface Command {
         data class TeachAlias(val phrase: String, val command: String) : Command
         data class ForgetAlias(val phrase: String) : Command
@@ -128,7 +141,7 @@ object PrismAiCore {
             .removePrefix("i want you to ")
             .trim()
 
-        if (text in setOf("hi", "hello", "hey", "hey prism", "hello prism", "good morning", "good morning prism", "good evening")) {
+        if (text in setOf("hi", "hello", "hey", "hey prism", "hello prism", "good morning", "good morning prism", "good evening", "good afternoon", "good night")) {
             return Command.Greeting
         }
         if (text in setOf("help", "what can you do", "what can prism ai do", "commands", "features", "show examples", "how do i use you")) {
@@ -149,13 +162,13 @@ object PrismAiCore {
         if (text in setOf("device status", "prism status", "phone status", "how is my phone", "system summary", "give me a status report")) {
             return Command.DeviceSummary
         }
-        if (text in setOf("battery", "battery status", "battery percentage", "what is my battery", "how much battery do i have", "how much battery is left", "battery level")) {
+        if (text in setOf("battery", "battery status", "battery percentage", "what is my battery", "how much battery do i have", "how much battery is left", "battery level", "show battery", "check battery", "how charged is my phone")) {
             return Command.BatteryStatus
         }
-        if (text in setOf("time", "what time is it", "tell me the time", "current time", "what is the time")) {
+        if (text in setOf("time", "what time is it", "tell me the time", "current time", "what is the time", "show time", "check the time")) {
             return Command.CurrentTime
         }
-        if (text in setOf("date", "what is the date", "what date is it", "today s date", "current date", "what day is it")) {
+        if (text in setOf("date", "what is the date", "what date is it", "today s date", "current date", "what day is it", "show date", "check the date")) {
             return Command.CurrentDate
         }
         if (text in setOf("list apps", "list my apps", "show installed apps", "what apps do i have", "show all apps", "how many apps do i have")) {
@@ -184,16 +197,16 @@ object PrismAiCore {
         }
 
         when {
-            listOf("wallpaper", "background").any { it in politeText } -> return Command.OpenWallpaper
-            listOf("widget", "widgets").any { it in politeText } -> return Command.OpenWidgets
+            listOf("wallpaper", "background", "wallpaper studio", "change my wallpaper", "set my wallpaper").any { it in politeText } -> return Command.OpenWallpaper
+            listOf("widget", "widgets", "add a widget", "manage widgets").any { it in politeText } -> return Command.OpenWidgets
             listOf("customize home", "customize my home", "customise home", "customise my home", "edit home", "edit my home", "home screen editor", "arrange home", "arrange my home", "organize home", "organise home", "manage home screen").any { it in politeText } -> return Command.OpenHomeEdit
             listOf("home layout", "grid size", "icon size", "layout settings", "home screen layout", "home studio").any { it in politeText } -> return Command.OpenLayout
             listOf("app drawer", "all apps", "open apps", "manage apps", "apps menu", "application drawer").any { it in politeText } -> return Command.OpenAppDrawer
             listOf("prism modes", "open modes", "mode settings", "mode manager").any { it in politeText } -> return Command.OpenPrismModes
             listOf("control centre", "control center", "quick settings", "notification shade", "notification centre", "notification center").any { it in politeText } -> return Command.OpenControlCentre
             listOf("wifi", "wi fi", "internet settings", "network settings", "mobile network", "connectivity settings").any { it in politeText } -> return Command.OpenInternetSettings
-            listOf("sound settings", "volume settings", "open sound", "audio settings").any { it in politeText } -> return Command.OpenSoundSettings
-            listOf("display settings", "brightness settings", "open display", "screen settings").any { it in politeText } -> return Command.OpenDisplaySettings
+            listOf("sound settings", "volume settings", "open sound", "audio settings", "change volume", "volume controls", "ringer settings").any { it in politeText } -> return Command.OpenSoundSettings
+            listOf("display settings", "brightness settings", "open display", "screen settings", "change brightness", "brightness controls").any { it in politeText } -> return Command.OpenDisplaySettings
             listOf("battery settings", "open battery settings", "power settings").any { it in politeText } -> return Command.OpenBatterySettings
             listOf("location settings", "open location", "gps settings").any { it in politeText } -> return Command.OpenLocationSettings
             listOf("android settings", "open settings", "system settings", "phone settings").any { it in politeText } -> return Command.OpenSystemSettings
