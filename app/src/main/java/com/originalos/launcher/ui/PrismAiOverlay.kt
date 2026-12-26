@@ -79,6 +79,7 @@ fun PrismAiOverlay(
     var input by remember { mutableStateOf("") }
     var pendingMode by remember { mutableStateOf<PrismMode?>(null) }
     var pendingRoutine by remember { mutableStateOf<List<PrismAiCore.Command>?>(null) }
+    var pendingClearAliases by remember { mutableStateOf(false) }
 
     LaunchedEffect(preferences) {
         preferences.all.entries
@@ -183,7 +184,10 @@ fun PrismAiOverlay(
                 else reply("I don't have that shortcut.")
             }
             PrismAiCore.Command.ListAliases -> reply(if (learnedAliases.isEmpty()) "No learned shortcuts yet." else learnedAliases.entries.sortedBy { it.key }.joinToString("\n") { "• ${it.key} → ${it.value}" })
-            PrismAiCore.Command.ClearAliases -> { learnedAliases.clear(); preferences.edit().clear().apply(); reply("All local shortcuts cleared.") }
+            PrismAiCore.Command.ClearAliases -> {
+                pendingClearAliases = true
+                reply("Clear all ${learnedAliases.size} learned shortcuts from this device? Reply confirm or cancel.")
+            }
             is PrismAiCore.Command.Routine -> {
                 if (command.steps.filterIsInstance<PrismAiCore.Command.SetMode>().any { it.mode != activePrismMode }) {
                     pendingRoutine = command.steps
@@ -217,6 +221,15 @@ fun PrismAiOverlay(
         input = ""
         messages.add(PrismAiMessage(false, raw))
         val normalized = PrismAiCore.normalize(raw)
+        if (pendingClearAliases) {
+            pendingClearAliases = false
+            if (normalized in setOf("yes", "confirm", "do it", "go ahead", "clear")) {
+                learnedAliases.clear()
+                preferences.edit().clear().apply()
+                reply("All local shortcuts cleared from this device.")
+            } else reply("Memory clear cancelled. Your shortcuts are unchanged.")
+            return
+        }
         pendingRoutine?.let { queued ->
             pendingRoutine = null
             if (normalized in setOf("yes", "confirm", "do it", "go ahead", "run it")) runSteps(queued)
