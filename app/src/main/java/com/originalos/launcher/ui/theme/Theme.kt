@@ -65,6 +65,53 @@ val PrismLightColors = PrismColors(
     scrim = Color(0x33FFFFFF)
 )
 
+enum class PrismThemePreset(
+    val id: String,
+    val title: String,
+    val colors: PrismColors
+) {
+    OBSIDIAN("obsidian", "Obsidian", PrismDarkColors),
+    ICE("ice", "Ice", PrismLightColors),
+    VIOLET(
+        "violet",
+        "Violet",
+        PrismDarkColors.copy(
+            accentPrimary = Color(0xFF9B7BFF),
+            accentSecondary = Color(0xFFD0BCFF),
+            chipSelectedBg = Color(0xFF9B7BFF)
+        )
+    ),
+    EMERALD(
+        "emerald",
+        "Emerald",
+        PrismDarkColors.copy(
+            accentPrimary = Color(0xFF10B981),
+            accentSecondary = Color(0xFF6EE7B7),
+            chipSelectedBg = Color(0xFF10B981)
+        )
+    ),
+    SUNSET(
+        "sunset",
+        "Sunset",
+        PrismDarkColors.copy(
+            accentPrimary = Color(0xFFF97316),
+            accentSecondary = Color(0xFFFBBF24),
+            chipSelectedBg = Color(0xFFF97316)
+        )
+    );
+
+    companion object {
+        fun fromId(id: String?): PrismThemePreset =
+            entries.firstOrNull { it.id == id } ?: OBSIDIAN
+
+        fun nextId(currentId: String): String {
+            val presets = entries
+            val currentIndex = presets.indexOf(fromId(currentId))
+            return presets[(currentIndex + 1) % presets.size].id
+        }
+    }
+}
+
 val LocalPrismColors = staticCompositionLocalOf { PrismDarkColors }
 
 private val PrismTypography = Typography(
@@ -96,10 +143,13 @@ private val PrismTypography = Typography(
 @Composable
 fun PrismLauncherTheme(
     darkTheme: Boolean = true,
+    themeId: String? = null,
     content: @Composable () -> Unit
 ) {
-    val prismColors = if (darkTheme) PrismDarkColors else PrismLightColors
-    val m3Scheme = if (darkTheme) {
+    val prismColors = themeId?.let { PrismThemePreset.fromId(it).colors }
+        ?: if (darkTheme) PrismDarkColors else PrismLightColors
+    val useDarkScheme = prismColors.isDark
+    val m3Scheme = if (useDarkScheme) {
         darkColorScheme(
             primary = prismColors.accentPrimary,
             secondary = prismColors.accentSecondary,

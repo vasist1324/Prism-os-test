@@ -1,5 +1,7 @@
 package com.originalos.launcher.ui
 
+import android.appwidget.AppWidgetHostView
+import android.appwidget.AppWidgetProviderInfo
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -15,36 +17,36 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Icon
@@ -65,8 +67,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,15 +82,20 @@ import androidx.compose.ui.unit.sp
 import com.originalos.launcher.data.AppCategory
 import com.originalos.launcher.data.AppEntry
 import com.originalos.launcher.data.PrismNotification
+import com.originalos.launcher.data.PrismMode
+import com.originalos.launcher.data.PrismModesOverlay
 import com.originalos.launcher.data.SystemStatus
+import com.originalos.launcher.data.HomeLayoutSettings
 import com.originalos.launcher.data.WallpaperSelection
 import com.originalos.launcher.data.filterApps
+import com.originalos.launcher.data.homeKey
 import com.originalos.launcher.ui.theme.LocalPrismColors
 import kotlinx.coroutines.delay
 import java.util.Calendar
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 @Composable
 fun LauncherScreen(
@@ -95,8 +107,16 @@ fun LauncherScreen(
     canReadNotifications: Boolean,
     onRequestNotificationAccess: () -> Unit,
     onOpenNotification: (PrismNotification) -> Unit,
+    onDismissNotification: (PrismNotification) -> Unit,
+    onClearAllNotifications: () -> Unit,
+    onOpenSystemSettings: () -> Unit,
+    onOpenSoundSettings: () -> Unit,
+    onOpenDisplaySettings: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
+    onOpenLocationSettings: () -> Unit,
     isDefaultHome: Boolean,
     isDarkTheme: Boolean,
+    themeName: String,
     currentWallpaper: WallpaperSelection,
     pendingWallpaper: WallpaperSelection,
     onSelectPendingWallpaper: (WallpaperSelection) -> Unit,
@@ -108,14 +128,41 @@ fun LauncherScreen(
     onOpenInternetPanel: () -> Unit,
     onRequestDefaultHome: () -> Unit,
     onOpenUsageAccess: () -> Unit,
+    homeLayoutSettings: HomeLayoutSettings,
+    nativeWidgetTypes: List<String>,
+    onAddNativeWidget: (String) -> Unit,
+    onRemoveNativeWidget: (String) -> Unit,
+    homeAppKeys: List<String>,
+    dockAppKeys: List<String>,
+    onToggleHomeApp: (AppEntry) -> Unit,
+    onToggleDockApp: (AppEntry) -> Unit,
+    onMoveHomeApp: (AppEntry, Int) -> Unit,
+    onMoveDockApp: (AppEntry, Int) -> Unit,
+    widgetIds: List<Int>,
+    widgetProviders: List<AppWidgetProviderInfo>,
+    widgetViewFactory: (Int) -> AppWidgetHostView?,
+    onRemoveWidget: (Int) -> Unit,
+    onRefreshWidgetProviders: () -> Unit,
+    onAddWidgetProvider: (AppWidgetProviderInfo) -> Unit,
+    onHomeLayoutChange: (HomeLayoutSettings) -> Unit,
+    activePrismMode: PrismMode,
+    onPrismModeChange: (PrismMode) -> Unit,
     onLaunchApp: (AppEntry) -> Unit,
+    onOpenAppInfo: (AppEntry) -> Unit,
     onLaunchAppInWindow: (AppEntry) -> Unit
 ) {
     val colors = LocalPrismColors.current
+    val closeThresholdPx = with(LocalDensity.current) { 64.dp.toPx() }
+
     var isAppMenuOpen by remember { mutableStateOf(false) }
-    var isQuickSettingsOpen by remember { mutableStateOf(false) }
-    var isNotificationCentreOpen by remember { mutableStateOf(false) }
+    var isShadeOpen by remember { mutableStateOf(false) }
     var isWallpaperStudioOpen by remember { mutableStateOf(false) }
+    var isPrismModesOpen by remember { mutableStateOf(false) }
+    var isHomeEditOpen by remember { mutableStateOf(false) }
+    var isWidgetPickerOpen by remember { mutableStateOf(false) }
+    var isHomeLayoutOpen by remember { mutableStateOf(false) }
+    var isPrismAiOpen by remember { mutableStateOf(false) }
+
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf(AppCategory.ALL) }
     var greeting by remember { mutableStateOf(formatGreeting()) }
@@ -123,14 +170,36 @@ fun LauncherScreen(
     var currentDate by remember { mutableStateOf(formatDate()) }
     var appForLaunchOptions by remember { mutableStateOf<AppEntry?>(null) }
 
-    BackHandler(enabled = isAppMenuOpen || isQuickSettingsOpen || isNotificationCentreOpen || isWallpaperStudioOpen) {
-        isAppMenuOpen = false
-        isQuickSettingsOpen = false
-        isNotificationCentreOpen = false
-        isWallpaperStudioOpen = false
+    val filteredApps = remember(apps, searchQuery, selectedCategory) {
+        filterApps(apps, searchQuery, selectedCategory)
     }
 
-    LaunchedEffect(isAppMenuOpen, isQuickSettingsOpen, isNotificationCentreOpen, isWallpaperStudioOpen) {
+    BackHandler(
+        enabled = isAppMenuOpen || isShadeOpen || isWallpaperStudioOpen ||
+            isPrismModesOpen || isHomeEditOpen || isWidgetPickerOpen || isHomeLayoutOpen || isPrismAiOpen
+    ) {
+        when {
+            isPrismAiOpen -> isPrismAiOpen = false
+            isWidgetPickerOpen -> isWidgetPickerOpen = false
+            isHomeLayoutOpen -> { isHomeLayoutOpen = false; isHomeEditOpen = true }
+            isHomeEditOpen -> isHomeEditOpen = false
+            isAppMenuOpen -> isAppMenuOpen = false
+            isShadeOpen -> isShadeOpen = false
+            isWallpaperStudioOpen -> isWallpaperStudioOpen = false
+            isPrismModesOpen -> isPrismModesOpen = false
+        }
+    }
+
+    LaunchedEffect(
+        isAppMenuOpen,
+        isShadeOpen,
+        isWallpaperStudioOpen,
+        isPrismModesOpen,
+        isHomeEditOpen,
+        isWidgetPickerOpen,
+        isHomeLayoutOpen,
+        isPrismAiOpen
+    ) {
         onKeepStatusBarHidden()
     }
 
@@ -143,244 +212,248 @@ fun LauncherScreen(
         }
     }
 
-    val scrollState = rememberScrollState()
-    val filteredApps = remember(apps, searchQuery, selectedCategory) {
-        filterApps(apps, searchQuery, selectedCategory)
+    val openShade = {
+        onKeepStatusBarHidden()
+        isAppMenuOpen = false
+        isWallpaperStudioOpen = false
+        isPrismModesOpen = false
+        isHomeEditOpen = false
+        isWidgetPickerOpen = false
+        isHomeLayoutOpen = false
+        isPrismAiOpen = false
+        isShadeOpen = true
     }
-    val pinnedDesktopApps = remember(apps) { apps.take(4) }
-    val taskbarApps = remember(apps, pinnedDesktopApps, activePackages) {
-        buildTaskbarApps(
-            allApps = apps,
-            pinnedApps = pinnedDesktopApps,
-            activePackages = activePackages
-        )
+
+    val openAppDrawer = {
+        isShadeOpen = false
+        isWallpaperStudioOpen = false
+        isPrismModesOpen = false
+        isHomeEditOpen = false
+        isWidgetPickerOpen = false
+        isHomeLayoutOpen = false
+        isPrismAiOpen = false
+        searchQuery = ""
+        selectedCategory = AppCategory.ALL
+        isAppMenuOpen = true
+    }
+
+    val openWallpaperStudio = {
+        isShadeOpen = false
+        isAppMenuOpen = false
+        isPrismModesOpen = false
+        isHomeEditOpen = false
+        isWidgetPickerOpen = false
+        isHomeLayoutOpen = false
+        isPrismAiOpen = false
+        onSelectPendingWallpaper(currentWallpaper)
+        isWallpaperStudioOpen = true
+    }
+
+    val openPrismAi = {
+        isAppMenuOpen = false
+        isShadeOpen = false
+        isWallpaperStudioOpen = false
+        isPrismModesOpen = false
+        isHomeEditOpen = false
+        isWidgetPickerOpen = false
+        isHomeLayoutOpen = false
+        appForLaunchOptions = null
+        isPrismAiOpen = true
     }
 
     Box(
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(
+                isAppMenuOpen, isShadeOpen, isWallpaperStudioOpen, isPrismModesOpen,
+                isHomeEditOpen, isWidgetPickerOpen, isHomeLayoutOpen, isPrismAiOpen
+            ) {
+                // Only the home workspace owns global open gestures. Shade and drawer
+                // content receive unmodified pointer events and scroll normally.
+                val overlaysClosed = !isAppMenuOpen && !isShadeOpen &&
+                    !isWallpaperStudioOpen && !isPrismModesOpen &&
+                    !isHomeEditOpen && !isWidgetPickerOpen && !isHomeLayoutOpen && !isPrismAiOpen
+                if (overlaysClosed) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(
+                            requireUnconsumed = false,
+                            pass = PointerEventPass.Initial
+                        )
+                        var previousY = down.position.y
+                        var totalY = 0f
+                        var totalX = 0f
+                        var handled = false
+                        val threshold = maxOf(56.dp.toPx(), viewConfiguration.touchSlop * 2f)
+
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            val dx = change.position.x - down.position.x - totalX
+                            val dy = change.position.y - previousY
+                            totalX += dx
+                            totalY += dy
+                            previousY = change.position.y
+
+                            if (!handled && change.pressed &&
+                                abs(totalY) >= threshold && abs(totalY) > abs(totalX) * 1.2f
+                            ) {
+                                handled = true
+                                if (totalY > 0f) openShade() else openAppDrawer()
+                            }
+                            if (handled) change.consume()
+                            if (!change.pressed) break
+                        }
+                    }
+                }
+            }
     ) {
-        // Persistent Wallpaper (Built-in or Gallery/Files)
         WallpaperBackdrop(selection = currentWallpaper)
 
-        Column(
+        PrismHomeScreen(
+            apps = apps,
+            currentTime = currentTime,
+            currentDate = currentDate,
+            isDefaultHome = isDefaultHome,
+            layoutSettings = homeLayoutSettings,
+            widgetIds = widgetIds,
+            widgetViewFactory = widgetViewFactory,
+            onRemoveWidget = onRemoveWidget,
+            nativeWidgetTypes = nativeWidgetTypes,
+            systemStatus = systemStatus,
+            activePrismMode = activePrismMode,
+            onRemoveNativeWidget = onRemoveNativeWidget,
+            onOpenPrismModes = { isPrismModesOpen = true },
+            homeAppKeys = homeAppKeys,
+            dockAppKeys = dockAppKeys,
+            onRequestAppOptions = { appForLaunchOptions = it },
+            onEnterEditMode = { isHomeEditOpen = true },
+            onRequestDefaultHome = onRequestDefaultHome,
+            onLaunchApp = onLaunchApp
+        )
+
+        val shadeScrollState = rememberScrollState()
+
+        AnimatedVisibility(
+            visible = isShadeOpen,
+            enter = fadeIn() + slideInVertically(initialOffsetY = { -it }),
+            exit = fadeOut() + slideOutVertically(targetOffsetY = { -it }),
             modifier = Modifier
                 .fillMaxSize()
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp)
         ) {
-            Spacer(modifier = Modifier.height(10.dp))
-            val openNotifications = {
-                onKeepStatusBarHidden()
-                isAppMenuOpen = false
-                isWallpaperStudioOpen = false
-                isQuickSettingsOpen = false
-                isNotificationCentreOpen = true
-            }
-            val openControls = {
-                onKeepStatusBarHidden()
-                isAppMenuOpen = false
-                isWallpaperStudioOpen = false
-                isNotificationCentreOpen = false
-                isQuickSettingsOpen = true
-            }
-
-            WorkspaceTopBar(
-                currentTime = currentTime,
-                currentDate = currentDate,
-                systemStatus = systemStatus,
-                onOpenNotifications = openNotifications,
-                onOpenControls = openControls
-            )
-
-            Row(Modifier.fillMaxWidth().height(30.dp)) {
-                Box(Modifier.weight(1f).fillMaxHeight().pointerInput(Unit) {
-                    var dragDistance = 0f
-                    var opened = false
-                    detectVerticalDragGestures(
-                        onDragStart = { dragDistance = 0f; opened = false },
-                        onVerticalDrag = { _, amount ->
-                            dragDistance += amount
-                            if (!opened && dragDistance > 48.dp.toPx()) {
-                                opened = true
-                                openNotifications()
-                            }
-                        }
-                    )
-                })
-                Box(Modifier.weight(1f).fillMaxHeight().pointerInput(Unit) {
-                    var dragDistance = 0f
-                    var opened = false
-                    detectVerticalDragGestures(
-                        onDragStart = { dragDistance = 0f; opened = false },
-                        onVerticalDrag = { _, amount ->
-                            dragDistance += amount
-                            if (!opened && dragDistance > 48.dp.toPx()) {
-                                opened = true
-                                openControls()
-                            }
-                        }
-                    )
-                })
-            }
-
-            if (!isDefaultHome) {
-                DefaultHomeBanner(onRequestDefaultHome = onRequestDefaultHome)
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-
-            // Desktop Workspace Content
             Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(scrollState),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                WorkspaceHeroCard(
-                    greeting = greeting,
-                    appCount = apps.size,
-                    activeCount = activePackages.size,
-                    onOpenMenu = {
-                        isQuickSettingsOpen = false
-                        isNotificationCentreOpen = false
-                        isWallpaperStudioOpen = false
-                        selectedCategory = AppCategory.ALL
-                        isAppMenuOpen = true
-                    },
-                    onOpenWallpaper = {
-                        isQuickSettingsOpen = false
-                        isNotificationCentreOpen = false
-                        isAppMenuOpen = false
-                        onSelectPendingWallpaper(currentWallpaper)
-                        isWallpaperStudioOpen = true
+                    .fillMaxSize()
+                    .pointerInput(shadeScrollState, closeThresholdPx) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = PointerEventPass.Initial
+                            )
+                            // Only arm dismissal if this NEW touch begins at the bottom.
+                            // A normal scroll that reaches the bottom will not close the shade.
+                            val beganAtBottom = shadeScrollState.maxValue == 0 ||
+                                shadeScrollState.value >= shadeScrollState.maxValue - 1
+                            var previousY = down.position.y
+                            var direction: Int? = null
+                            var accumulatedY = 0f
+                            var upwardTravel = 0f
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                val deltaY = change.position.y - previousY
+                                previousY = change.position.y
+
+                                if (beganAtBottom && direction == null) {
+                                    accumulatedY += deltaY
+                                    if (kotlin.math.abs(accumulatedY) >= viewConfiguration.touchSlop) {
+                                        direction = if (accumulatedY < 0f) -1 else 1
+                                        if (direction == -1) upwardTravel = -accumulatedY
+                                    }
+                                } else if (beganAtBottom && direction == -1 && deltaY < 0f) {
+                                    upwardTravel += -deltaY
+                                }
+
+                                if (beganAtBottom && direction == -1) {
+                                    change.consume()
+                                    if (upwardTravel >= closeThresholdPx) {
+                                        isShadeOpen = false
+                                        break
+                                    }
+                                }
+                                if (!change.pressed) break
+                            }
+                        }
                     }
+                    .verticalScroll(shadeScrollState)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Visual-only grip. Scroll to the bottom, then start a separate upward swipe to retract.
+                PassiveDismissHandle()
+                PrismQuickSettingsPanel(
+                    currentTime = currentTime,
+                    currentDate = currentDate,
+                    systemStatus = systemStatus,
+                    isDarkTheme = isDarkTheme,
+                    themeName = themeName,
+                    onBrightnessChange = onBrightnessChange,
+                    onGrantBrightnessPermission = onGrantBrightnessPermission,
+                    onOpenInternetPanel = onOpenInternetPanel,
+                    onToggleTheme = onToggleTheme,
+                    onOpenWallpaperStudio = openWallpaperStudio,
+                    onOpenUsageAccess = onOpenUsageAccess,
+                    onOpenSystemSettings = onOpenSystemSettings,
+                    onOpenSoundSettings = onOpenSoundSettings,
+                    onOpenDisplaySettings = onOpenDisplaySettings,
+                    onOpenBatterySettings = onOpenBatterySettings,
+                    onOpenLocationSettings = onOpenLocationSettings,
+                    onOpenPrismAi = openPrismAi,
+                    onOpenPrismModes = {
+                        isShadeOpen = false
+                        isPrismModesOpen = true
+                    },
+                    onClose = { isShadeOpen = false }
                 )
 
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "WORKSPACE GROUPS",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.textSecondary
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(AppCategory.entries) { category ->
-                            CategoryChip(
-                                title = category.title,
-                                selected = isAppMenuOpen && selectedCategory == category,
-                                onClick = {
-                                    isQuickSettingsOpen = false
-                                    isNotificationCentreOpen = false
-                                    isWallpaperStudioOpen = false
-                                    selectedCategory = category
-                                    isAppMenuOpen = true
-                                }
-                            )
-                        }
-                    }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "PINNED WORKSPACE APPS",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.textSecondary
-                    )
-                    pinnedDesktopApps.chunked(2).forEach { rowApps ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            rowApps.forEach { app ->
-                                DesktopShortcutCard(
-                                    app = app,
-                                    onClick = { onLaunchApp(app) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            if (rowApps.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
+                PrismNotificationCentre(
+                    notifications = notifications,
+                    hasAccess = canReadNotifications,
+                    onRequestAccess = onRequestNotificationAccess,
+                    onOpenNotification = { item ->
+                        onOpenNotification(item)
+                        isShadeOpen = false
+                    },
+                    onDismissNotification = onDismissNotification,
+                    onClearAllNotifications = onClearAllNotifications,
+                    onClose = { isShadeOpen = false }
+                )
             }
-
-            // Persistent Prism Taskbar
-            PrismTaskbar(
-                state = TaskbarState(
-                    pinnedApps = pinnedDesktopApps,
-                    activePackages = activePackages,
-                    isMenuOpen = isAppMenuOpen
-                ),
-                displayedApps = taskbarApps,
-                onToggleMenu = {
-                    isQuickSettingsOpen = false
-                    isNotificationCentreOpen = false
-                    isWallpaperStudioOpen = false
-                    isAppMenuOpen = !isAppMenuOpen
-                },
-                onLaunchApp = onLaunchApp,
-                modifier = Modifier.padding(top = 6.dp, bottom = 10.dp)
-            )
         }
 
-        AnimatedVisibility(
-            visible = isNotificationCentreOpen,
-            enter = fadeIn() + slideInVertically(initialOffsetY = { -it / 2 }),
-            exit = fadeOut() + slideOutVertically(targetOffsetY = { -it / 2 }),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
-        ) {
-            PrismNotificationCentre(
-                notifications = notifications,
-                hasAccess = canReadNotifications,
-                onRequestAccess = onRequestNotificationAccess,
-                onOpenNotification = { item ->
-                    onOpenNotification(item)
-                    isNotificationCentreOpen = false
-                },
-                onClose = { isNotificationCentreOpen = false }
-            )
-        }
-
-        AnimatedVisibility(
-            visible = isQuickSettingsOpen,
-            enter = fadeIn() + slideInVertically(initialOffsetY = { -it }),
-            exit = fadeOut() + slideOutVertically(targetOffsetY = { -it }),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
-        ) {
-            PrismQuickSettingsPanel(
-                currentTime = currentTime,
-                currentDate = currentDate,
-                systemStatus = systemStatus,
-                isDarkTheme = isDarkTheme,
-                onBrightnessChange = onBrightnessChange,
-                onGrantBrightnessPermission = onGrantBrightnessPermission,
-                onOpenInternetPanel = onOpenInternetPanel,
-                onToggleTheme = onToggleTheme,
-                onOpenWallpaperStudio = {
-                    isQuickSettingsOpen = false
-                    onSelectPendingWallpaper(currentWallpaper)
-                    isWallpaperStudioOpen = true
-                },
-                onOpenUsageAccess = onOpenUsageAccess,
-                onClose = { isQuickSettingsOpen = false }
-            )
-        }
-
-        // Floating Prism App Menu Overlay
         AnimatedVisibility(
             visible = isAppMenuOpen,
-            enter = fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
-                slideInVertically(
-                    initialOffsetY = { it / 6 },
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
-                ),
+            enter = fadeIn(
+                animationSpec = spring(
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            ) + slideInVertically(
+                initialOffsetY = { it / 6 },
+                animationSpec = spring(
+                    dampingRatio = 0.85f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            ),
             exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 6 }),
             modifier = Modifier
                 .fillMaxSize()
                 .navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, top = 72.dp, bottom = 84.dp)
+                .padding(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 72.dp,
+                    bottom = 84.dp
+                )
         ) {
             PrismAppMenuOverlay(
                 apps = filteredApps,
@@ -389,42 +462,157 @@ fun LauncherScreen(
                 selectedCategory = selectedCategory,
                 onSearchChange = { searchQuery = it },
                 onSelectCategory = { selectedCategory = it },
-                onOpenWallpapers = {
-                    isAppMenuOpen = false
-                    onSelectPendingWallpaper(currentWallpaper)
-                    isWallpaperStudioOpen = true
-                },
                 onLaunchApp = { app ->
                     isAppMenuOpen = false
                     onLaunchApp(app)
                 },
-                onRequestAppOptions = { app -> appForLaunchOptions = app },
+                onRequestAppOptions = { app ->
+                    appForLaunchOptions = app
+                },
                 onClose = { isAppMenuOpen = false }
             )
         }
 
+        AnimatedVisibility(
+            visible = isHomeEditOpen,
+            enter = fadeIn() + slideInVertically(initialOffsetY = { it / 12 }),
+            exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 12 }),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            CenteredModalLayer(onDismiss = { isHomeEditOpen = false }) {
+                HomeEditOverlay(
+                    onWallpaper = openWallpaperStudio,
+                    onApps = {
+                        isHomeEditOpen = false
+                        openAppDrawer()
+                    },
+                    onWidgets = {
+                        onRefreshWidgetProviders()
+                        isHomeEditOpen = false
+                        isWidgetPickerOpen = true
+                    },
+                    onLayout = {
+                        isHomeEditOpen = false
+                        isHomeLayoutOpen = true
+                    },
+                    onDone = { isHomeEditOpen = false },
+                    modifier = Modifier.widthIn(max = 440.dp)
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = isWidgetPickerOpen,
+            enter = fadeIn() + slideInVertically(initialOffsetY = { it / 12 }),
+            exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 12 }),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            CenteredModalLayer(onDismiss = { isWidgetPickerOpen = false }) {
+                WidgetPickerOverlay(
+                    providers = widgetProviders,
+                    addedNativeWidgets = nativeWidgetTypes,
+                    onAddNativeWidget = { type ->
+                        onAddNativeWidget(type)
+                    },
+                    onAdd = { provider ->
+                        isWidgetPickerOpen = false
+                        onAddWidgetProvider(provider)
+                    },
+                    onClose = { isWidgetPickerOpen = false },
+                    modifier = Modifier.widthIn(max = 460.dp)
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = isHomeLayoutOpen,
+            enter = fadeIn() + slideInVertically(initialOffsetY = { it / 12 }),
+            exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 12 }),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            CenteredModalLayer(onDismiss = {
+                isHomeLayoutOpen = false
+                isHomeEditOpen = true
+            }) {
+                HomeLayoutOverlay(
+                    settings = homeLayoutSettings,
+                    onChange = onHomeLayoutChange,
+                    onClose = {
+                        isHomeLayoutOpen = false
+                        isHomeEditOpen = true
+                    },
+                    modifier = Modifier.widthIn(max = 440.dp)
+                )
+            }
+        }
+
         appForLaunchOptions?.let { app ->
+            val isPinnedHome = app.homeKey() in homeAppKeys
+            val isPinnedDock = app.homeKey() in dockAppKeys
             AlertDialog(
                 onDismissRequest = { appForLaunchOptions = null },
-                title = { Text("Open ${app.label}") },
-                text = { Text("Choose how Android should open this real app.") },
-                confirmButton = {
-                    TextButton(onClick = {
-                        appForLaunchOptions = null
-                        isAppMenuOpen = false
-                        onLaunchAppInWindow(app)
-                    }) { Text("Open in a window", color = colors.accentSecondary) }
-                },
-                dismissButton = {
-                    Row {
-                        TextButton(onClick = { appForLaunchOptions = null }) {
-                            Text("Cancel", color = colors.textSecondary)
+                title = { Text(app.label, color = colors.textPrimary) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Manage this app on Prism Home.", color = colors.textSecondary, fontSize = 12.sp)
+                        TextButton(onClick = { onToggleHomeApp(app) }) {
+                            Text(if (isPinnedHome) "Remove from Home" else "Add to Home", color = colors.accentSecondary)
+                        }
+                        TextButton(
+                            onClick = { onToggleDockApp(app) },
+                            enabled = isPinnedDock || dockAppKeys.size < 5
+                        ) {
+                            Text(if (isPinnedDock) "Remove from Dock" else if (dockAppKeys.size >= 5) "Dock is full (5 apps)" else "Add to Dock", color = colors.accentSecondary)
+                        }
+                        if (isPinnedHome) {
+                            Row {
+                                TextButton(onClick = { onMoveHomeApp(app, -1) }) {
+                                    Text("Home: earlier", color = colors.textPrimary)
+                                }
+                                TextButton(onClick = { onMoveHomeApp(app, 1) }) {
+                                    Text("Home: later", color = colors.textPrimary)
+                                }
+                            }
+                        }
+                        if (isPinnedDock) {
+                            Row {
+                                TextButton(onClick = { onMoveDockApp(app, -1) }) {
+                                    Text("Dock: earlier", color = colors.textPrimary)
+                                }
+                                TextButton(onClick = { onMoveDockApp(app, 1) }) {
+                                    Text("Dock: later", color = colors.textPrimary)
+                                }
+                            }
+                        }
+                        TextButton(onClick = {
+                            appForLaunchOptions = null
+                            onOpenAppInfo(app)
+                        }) {
+                            Text("App info", color = colors.textPrimary)
                         }
                         TextButton(onClick = {
                             appForLaunchOptions = null
                             isAppMenuOpen = false
                             onLaunchApp(app)
-                        }) { Text("Open normally", color = colors.accentPrimary) }
+                        }) {
+                            Text("Open normally", color = colors.textPrimary)
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            appForLaunchOptions = null
+                            isAppMenuOpen = false
+                            onLaunchAppInWindow(app)
+                        }
+                    ) {
+                        Text("Open in a window", color = colors.accentSecondary)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { appForLaunchOptions = null }) {
+                        Text("Done", color = colors.textSecondary)
                     }
                 },
                 containerColor = colors.surfaceElevated,
@@ -433,12 +621,30 @@ fun LauncherScreen(
             )
         }
 
-        // 3. Prism Wallpaper Studio Overlay
+        AnimatedVisibility(
+            visible = isPrismModesOpen,
+            enter = fadeIn() + slideInVertically(initialOffsetY = { it / 5 }),
+            exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 5 }),
+            modifier = Modifier
+                .align(Alignment.Center)
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp)
+        ) {
+            PrismModesOverlay(
+                activeMode = activePrismMode,
+                onModeConfirmed = onPrismModeChange,
+                onClose = { isPrismModesOpen = false }
+            )
+        }
+
         AnimatedVisibility(
             visible = isWallpaperStudioOpen,
             enter = fadeIn() + slideInVertically(
                 initialOffsetY = { it / 5 },
-                animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+                animationSpec = spring(
+                    dampingRatio = 0.85f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
             ),
             exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 5 }),
             modifier = Modifier
@@ -458,6 +664,139 @@ fun LauncherScreen(
                 onClose = { isWallpaperStudioOpen = false }
             )
         }
+
+        AnimatedVisibility(
+            visible = isPrismAiOpen,
+            enter = fadeIn() + slideInVertically(initialOffsetY = { it / 12 }),
+            exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 12 }),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            PrismAiOverlay(
+                apps = apps,
+                activePrismMode = activePrismMode,
+                currentTime = currentTime,
+                currentDate = currentDate,
+                batteryPercent = systemStatus.batteryPercent,
+                themeName = themeName,
+                onPrismModeChange = onPrismModeChange,
+                onLaunchApp = { app ->
+                    isPrismAiOpen = false
+                    onLaunchApp(app)
+                },
+                onToggleTheme = onToggleTheme,
+                onOpenWallpaper = {
+                    isPrismAiOpen = false
+                    openWallpaperStudio()
+                },
+                onOpenWidgets = {
+                    isPrismAiOpen = false
+                    onRefreshWidgetProviders()
+                    isWidgetPickerOpen = true
+                },
+                onOpenLayout = {
+                    isPrismAiOpen = false
+                    isHomeLayoutOpen = true
+                },
+                onOpenHomeEdit = {
+                    isPrismAiOpen = false
+                    isHomeEditOpen = true
+                },
+                onOpenAppDrawer = {
+                    isPrismAiOpen = false
+                    openAppDrawer()
+                },
+                onOpenPrismModes = {
+                    isPrismAiOpen = false
+                    isPrismModesOpen = true
+                },
+                onOpenControlCentre = {
+                    isPrismAiOpen = false
+                    openShade()
+                },
+                onOpenSystemSettings = {
+                    isPrismAiOpen = false
+                    onOpenSystemSettings()
+                },
+                onOpenInternetSettings = {
+                    isPrismAiOpen = false
+                    onOpenInternetPanel()
+                },
+                onOpenSoundSettings = {
+                    isPrismAiOpen = false
+                    onOpenSoundSettings()
+                },
+                onOpenDisplaySettings = {
+                    isPrismAiOpen = false
+                    onOpenDisplaySettings()
+                },
+                onOpenBatterySettings = {
+                    isPrismAiOpen = false
+                    onOpenBatterySettings()
+                },
+                onOpenLocationSettings = {
+                    isPrismAiOpen = false
+                    onOpenLocationSettings()
+                },
+                onClose = { isPrismAiOpen = false }
+            )
+        }
+    }
+}
+
+@Composable
+private fun CenteredModalLayer(
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val backdropInteractions = remember { MutableInteractionSource() }
+    val cardInteractions = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.54f))
+            .clickable(
+                interactionSource = backdropInteractions,
+                indication = null,
+                onClick = onDismiss
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 22.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .widthIn(max = 460.dp)
+                    .clickable(
+                        interactionSource = cardInteractions,
+                        indication = null,
+                        onClick = {}
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+private fun PassiveDismissHandle() {
+    val colors = LocalPrismColors.current
+    Box(
+        modifier = Modifier.fillMaxWidth().height(28.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            Modifier
+                .width(42.dp)
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(colors.border)
+        )
     }
 }
 
@@ -534,6 +873,8 @@ private fun PrismNotificationCentre(
     hasAccess: Boolean,
     onRequestAccess: () -> Unit,
     onOpenNotification: (PrismNotification) -> Unit,
+    onDismissNotification: (PrismNotification) -> Unit,
+    onClearAllNotifications: () -> Unit,
     onClose: () -> Unit
 ) {
     val colors = LocalPrismColors.current
@@ -544,12 +885,19 @@ private fun PrismNotificationCentre(
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
                 Text("NOTIFICATION CENTRE", color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Text("Prism • ${notifications.size} notifications", color = colors.accentSecondary, fontSize = 11.sp)
+                if (notifications.isNotEmpty()) {
+                    Text("Swipe left on an alert to clear it", color = colors.textSecondary, fontSize = 10.sp)
+                }
             }
-            IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Close", tint = colors.textSecondary) }
+            if (notifications.isNotEmpty()) {
+                TextButton(onClick = onClearAllNotifications) {
+                    Text("Clear all", color = colors.accentSecondary, fontSize = 12.sp)
+                }
+            }
         }
         when {
             !hasAccess -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -558,12 +906,51 @@ private fun PrismNotificationCentre(
                 Text("Review notification access", Modifier.clip(RoundedCornerShape(12.dp)).background(colors.accentPrimary.copy(alpha = .18f)).clickable(onClick = onRequestAccess).padding(12.dp), color = colors.accentSecondary, fontWeight = FontWeight.Bold)
             }
             notifications.isEmpty() -> Text("You're all caught up. New notifications from your apps will appear here.", color = colors.textSecondary, fontSize = 13.sp)
-            else -> Column(Modifier.height(360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                notifications.forEach { item ->
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.surface).clickable { onOpenNotification(item) }.padding(12.dp)) {
-                        Text(item.appName, color = colors.accentSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        Text(item.title.ifBlank { item.appName }, color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        if (item.message.isNotBlank()) Text(item.message, color = colors.textSecondary, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            else -> {
+                val appGroups = notifications.groupBy { it.packageName }
+                appGroups.values.forEach { appItems ->
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                            .background(colors.surface).padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(appItems.first().appName, color = colors.accentSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        appItems.groupBy { it.groupKey }.values.forEach { conversationItems ->
+                            conversationItems.forEach { item ->
+                                Row(
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                        .clickable { onOpenNotification(item) }
+                                        .pointerInput(item.key) {
+                                            var drag = 0f
+                                            var dismissed = false
+                                            val threshold = 64.dp.toPx()
+                                            detectHorizontalDragGestures(
+                                                onHorizontalDrag = { change, amount ->
+                                                    if (!dismissed) {
+                                                        drag += amount
+                                                        if (drag <= -threshold) {
+                                                            dismissed = true
+                                                            change.consume()
+                                                            onDismissNotification(item)
+                                                        }
+                                                    }
+                                                },
+                                                onDragEnd = { drag = 0f },
+                                                onDragCancel = { drag = 0f }
+                                            )
+                                        }
+                                        .padding(start = 4.dp, top = 5.dp, bottom = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f).padding(end = 6.dp)) {
+                                        Text(item.title.ifBlank { item.appName }, color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                        if (item.message.isNotBlank()) {
+                                            Text(item.message, color = colors.textSecondary, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -572,7 +959,7 @@ private fun PrismNotificationCentre(
 }
 
 @Composable
-private fun DefaultHomeBanner(onRequestDefaultHome: () -> Unit) {
+fun DefaultHomeBanner(onRequestDefaultHome: () -> Unit) {
     val colors = LocalPrismColors.current
     Row(
         modifier = Modifier
@@ -597,91 +984,6 @@ private fun DefaultHomeBanner(onRequestDefaultHome: () -> Unit) {
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold
         )
-    }
-}
-
-@Composable
-private fun WorkspaceHeroCard(
-    greeting: String,
-    appCount: Int,
-    activeCount: Int,
-    onOpenMenu: () -> Unit,
-    onOpenWallpaper: () -> Unit
-) {
-    val colors = LocalPrismColors.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(colors.surface)
-            .border(1.dp, colors.border, RoundedCornerShape(24.dp))
-            .padding(20.dp)
-    ) {
-        Text(
-            text = greeting,
-            style = MaterialTheme.typography.displaySmall,
-            color = colors.textPrimary
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        val subtitle = if (activeCount > 0) {
-            "$appCount apps ready • $activeCount recently active"
-        } else {
-            "$appCount apps ready in your desktop workspace"
-        }
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.textSecondary
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(colors.accentPrimary)
-                    .clickable(onClick = onOpenMenu)
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Apps,
-                    contentDescription = null,
-                    tint = colors.chipSelectedText,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Prism Menu",
-                    color = colors.chipSelectedText,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(colors.surfaceElevated)
-                    .border(1.dp, colors.border, RoundedCornerShape(14.dp))
-                    .clickable(onClick = onOpenWallpaper)
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Wallpaper,
-                    contentDescription = null,
-                    tint = colors.accentSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Wallpaper",
-                    color = colors.textPrimary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-        }
     }
 }
 
@@ -768,21 +1070,52 @@ private fun PrismAppMenuOverlay(
     selectedCategory: AppCategory,
     onSearchChange: (String) -> Unit,
     onSelectCategory: (AppCategory) -> Unit,
-    onOpenWallpapers: () -> Unit,
     onLaunchApp: (AppEntry) -> Unit,
     onRequestAppOptions: (AppEntry) -> Unit,
     onClose: () -> Unit
 ) {
     val colors = LocalPrismColors.current
     val compactLandscape = LocalConfiguration.current.screenHeightDp < 500
+    val pageState = rememberLazyListState()
+    val closeThresholdPx = with(LocalDensity.current) { 64.dp.toPx() }
+    val drawerBottomZonePx = with(LocalDensity.current) { 72.dp.toPx() }
+
+    LaunchedEffect(searchQuery, selectedCategory) { pageState.scrollToItem(0) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .pointerInput(onClose, drawerBottomZonePx) {
+                var drag = 0f
+                var startedAtBottomEdge = false
+                detectVerticalDragGestures(
+                    onDragStart = { position ->
+                        drag = 0f
+                        startedAtBottomEdge = position.y >= size.height - drawerBottomZonePx
+                    },
+                    onVerticalDrag = { change, amount ->
+                        // The app grid is horizontally paged. A fresh upward gesture from
+                        // its bottom edge closes the drawer without stealing horizontal swipes.
+                        if (startedAtBottomEdge && amount < 0f) {
+                            drag += -amount
+                            if (drag >= closeThresholdPx) {
+                                drag = 0f
+                                onClose()
+                            }
+                            change.consume()
+                        }
+                    },
+                    onDragEnd = { drag = 0f; startedAtBottomEdge = false },
+                    onDragCancel = { drag = 0f; startedAtBottomEdge = false }
+                )
+            }
             .clip(RoundedCornerShape(26.dp))
             .background(colors.surfaceElevated)
             .border(1.dp, colors.border, RoundedCornerShape(26.dp))
             .padding(16.dp)
     ) {
+        // The drawer uses horizontal pages; swipe upward from its bottom edge to close.
+        PassiveDismissHandle()
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -793,45 +1126,20 @@ private fun PrismAppMenuOverlay(
                 style = MaterialTheme.typography.titleLarge,
                 color = colors.textPrimary
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onOpenWallpapers) {
-                    Icon(
-                        imageVector = Icons.Rounded.Wallpaper,
-                        contentDescription = "Wallpapers",
-                        tint = colors.accentSecondary
-                    )
-                }
-                IconButton(onClick = onClose) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Close Menu",
-                        tint = colors.textSecondary
-                    )
-                }
-            }
+            Text("$totalCount apps", color = colors.textSecondary, fontSize = 11.sp)
         }
 
         OutlinedTextField(
             value = searchQuery,
             onValueChange = onSearchChange,
-            placeholder = {
-                Text("Search $totalCount apps...", color = colors.textSecondary)
-            },
+            placeholder = { Text("Search $totalCount apps...", color = colors.textSecondary) },
             leadingIcon = {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = "Search",
-                    tint = colors.accentPrimary
-                )
+                Icon(Icons.Rounded.Search, contentDescription = "Search", tint = colors.accentPrimary)
             },
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) {
                     IconButton(onClick = { onSearchChange("") }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Clear",
-                            tint = colors.textSecondary
-                        )
+                        Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = colors.textSecondary)
                     }
                 }
             },
@@ -850,7 +1158,6 @@ private fun PrismAppMenuOverlay(
 
         if (!compactLandscape) {
             Spacer(modifier = Modifier.height(10.dp))
-
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(AppCategory.entries) { category ->
                     CategoryChip(
@@ -860,10 +1167,9 @@ private fun PrismAppMenuOverlay(
                     )
                 }
             }
-
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Tap to open • Long-press for window options",
+                text = "Tap to open • Hold to manage • Swipe up from the bottom edge to close",
                 color = colors.textSecondary,
                 fontSize = 11.sp
             )
@@ -872,37 +1178,81 @@ private fun PrismAppMenuOverlay(
             Spacer(modifier = Modifier.height(4.dp))
         }
 
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 84.dp),
-            contentPadding = PaddingValues(bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.weight(1f)
-        ) {
-            items(
-                items = apps,
-                key = { "${it.packageName}/${it.activityName}" }
-            ) { app ->
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .combinedClickable(
-                            onClick = { onLaunchApp(app) },
-                            onLongClick = { onRequestAppOptions(app) }
+        if (apps.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text("No apps match this search or category.", color = colors.textSecondary, textAlign = TextAlign.Center)
+            }
+        } else {
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val pageWidth = maxWidth
+                val columns = (maxWidth / 88.dp).toInt().coerceIn(3, 5)
+                val rows = (maxHeight / 100.dp).toInt().coerceIn(2, 6)
+                val appsPerPage = (columns * rows).coerceAtLeast(1)
+                val pages = apps.chunked(appsPerPage)
+                Column(Modifier.fillMaxSize()) {
+                    LazyRow(
+                        state = pageState,
+                        flingBehavior = rememberSnapFlingBehavior(pageState),
+                        modifier = Modifier.fillMaxWidth().weight(1f)
+                    ) {
+                        items(pages.size) { pageIndex ->
+                            val pageApps = pages[pageIndex]
+                            Column(
+                                modifier = Modifier.width(pageWidth).fillMaxHeight(),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                repeat(rows) { rowIndex ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().weight(1f),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        repeat(columns) { columnIndex ->
+                                            val itemIndex = rowIndex * columns + columnIndex
+                                            Box(
+                                                Modifier.weight(1f).fillMaxHeight(),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                if (itemIndex < pageApps.size) {
+                                                    val app = pageApps[itemIndex]
+                                                    Column(
+                                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .clip(RoundedCornerShape(16.dp))
+                                                            .combinedClickable(
+                                                                onClick = { onLaunchApp(app) },
+                                                                onLongClick = { onRequestAppOptions(app) }
+                                                            )
+                                                            .padding(vertical = 5.dp, horizontal = 2.dp)
+                                                    ) {
+                                                        AppIconTile(drawable = app.icon, sizeDp = 46)
+                                                        Spacer(Modifier.height(5.dp))
+                                                        Text(
+                                                            text = app.label,
+                                                            color = colors.textPrimary,
+                                                            fontSize = 11.sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            textAlign = TextAlign.Center
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (pages.size > 1) {
+                        Spacer(Modifier.height(5.dp))
+                        Text(
+                            "${pageState.firstVisibleItemIndex + 1} / ${pages.size}  •  swipe sideways",
+                            modifier = Modifier.align(Alignment.CenterHorizontally),
+                            color = colors.textSecondary,
+                            fontSize = 10.sp
                         )
-                        .padding(vertical = 8.dp, horizontal = 4.dp)
-                ) {
-                    AppIconTile(drawable = app.icon, sizeDp = 48)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = app.label,
-                        color = colors.textPrimary,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center
-                    )
+                    }
                 }
             }
         }

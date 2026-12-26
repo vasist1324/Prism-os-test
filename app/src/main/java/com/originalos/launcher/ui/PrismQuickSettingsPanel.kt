@@ -17,16 +17,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.Brightness6
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
@@ -55,12 +59,20 @@ fun PrismQuickSettingsPanel(
     currentDate: String,
     systemStatus: SystemStatus,
     isDarkTheme: Boolean,
+    themeName: String,
     onBrightnessChange: (Float) -> Unit,
     onGrantBrightnessPermission: () -> Unit,
     onOpenInternetPanel: () -> Unit,
     onToggleTheme: () -> Unit,
     onOpenWallpaperStudio: () -> Unit,
     onOpenUsageAccess: () -> Unit,
+    onOpenSystemSettings: () -> Unit,
+    onOpenSoundSettings: () -> Unit,
+    onOpenDisplaySettings: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
+    onOpenLocationSettings: () -> Unit,
+    onOpenPrismModes: () -> Unit,
+    onOpenPrismAi: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -95,43 +107,31 @@ fun PrismQuickSettingsPanel(
                 )
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(colors.surface)
-                        .border(1.dp, colors.border, CircleShape)
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Icon(
-                        imageVector = if (systemStatus.isCharging) {
-                            Icons.Rounded.BatteryChargingFull
-                        } else {
-                            Icons.Rounded.BatteryStd
-                        },
-                        contentDescription = "Battery",
-                        tint = colors.accentSecondary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "${systemStatus.batteryPercent}%",
-                        color = colors.textPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(6.dp))
-
-                IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Close Quick Settings",
-                        tint = colors.textSecondary
-                    )
-                }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(colors.surface)
+                    .border(1.dp, colors.border, CircleShape)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Icon(
+                    imageVector = if (systemStatus.isCharging) {
+                        Icons.Rounded.BatteryChargingFull
+                    } else {
+                        Icons.Rounded.BatteryStd
+                    },
+                    contentDescription = "Battery",
+                    tint = colors.accentSecondary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "${systemStatus.batteryPercent}%",
+                    color = colors.textPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
 
@@ -224,7 +224,7 @@ fun PrismQuickSettingsPanel(
             QuickTile(
                 icon = if (isDarkTheme) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
                 title = "Theme",
-                subtitle = if (isDarkTheme) "Obsidian Dark" else "Ice Light",
+                subtitle = themeName,
                 active = true,
                 onClick = onToggleTheme,
                 modifier = Modifier.weight(1f)
@@ -252,6 +252,78 @@ fun PrismQuickSettingsPanel(
                 modifier = Modifier.weight(1f)
             )
         }
+
+        // Prism Modes
+        QuickTile(
+            icon = Icons.Rounded.Tune,
+            title = "Prism Modes",
+            subtitle = "Casual • Gaming • Work",
+            active = true,
+            onClick = onOpenPrismModes,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        QuickTile(
+            icon = Icons.Rounded.AutoAwesome,
+            title = "Prism AI",
+            subtitle = "Learn shortcuts • Control Prism",
+            active = true,
+            onClick = onOpenPrismAi,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            QuickTile(
+                icon = Icons.Rounded.VolumeUp,
+                title = "Sound",
+                subtitle = "Volume & audio",
+                active = false,
+                onClick = onOpenSoundSettings,
+                modifier = Modifier.weight(1f)
+            )
+            QuickTile(
+                icon = Icons.Rounded.Brightness6,
+                title = "Display",
+                subtitle = "Screen settings",
+                active = false,
+                onClick = onOpenDisplaySettings,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            QuickTile(
+                icon = Icons.Rounded.BatteryStd,
+                title = "Battery",
+                subtitle = "Power settings",
+                active = false,
+                onClick = onOpenBatterySettings,
+                modifier = Modifier.weight(1f)
+            )
+            QuickTile(
+                icon = Icons.Rounded.LocationOn,
+                title = "Location",
+                subtitle = "Location access",
+                active = false,
+                onClick = onOpenLocationSettings,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        QuickTile(
+            icon = Icons.Rounded.Settings,
+            title = "Android Settings",
+            subtitle = "More system controls and permissions",
+            active = false,
+            onClick = onOpenSystemSettings,
+            modifier = Modifier.fillMaxWidth()
+        )
 
         // Pull handle hint
         Box(
