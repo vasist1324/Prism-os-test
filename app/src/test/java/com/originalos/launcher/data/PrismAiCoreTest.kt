@@ -40,6 +40,22 @@ class PrismAiCoreTest {
     }
 
     @Test
+    fun boundsLocallyLearnedAliases() {
+        assertTrue(PrismAiCore.isSafeAlias("focus", "activate work mode", 0))
+        assertTrue(!PrismAiCore.isSafeAlias("x".repeat(65), "activate work mode", 0))
+        assertTrue(!PrismAiCore.isSafeAlias("focus", "x".repeat(257), 0))
+        assertTrue(!PrismAiCore.isSafeAlias("focus", "activate work mode", PrismAiCore.MAX_ALIAS_COUNT))
+    }
+
+    @Test
+    fun understandsMoreNaturalDeviceRequests() {
+        assertTrue(PrismAiCore.parse("show battery", apps) is PrismAiCore.Command.BatteryStatus)
+        assertTrue(PrismAiCore.parse("check the time", apps) is PrismAiCore.Command.CurrentTime)
+        assertTrue(PrismAiCore.parse("change brightness", apps) is PrismAiCore.Command.OpenDisplaySettings)
+        assertTrue(PrismAiCore.parse("change volume", apps) is PrismAiCore.Command.OpenSoundSettings)
+    }
+
+    @Test
     fun supportsLocalMemoryCommands() {
         assertTrue(PrismAiCore.parse("teach \"focus\" = \"activate work mode\"", apps) is PrismAiCore.Command.TeachAlias)
         assertTrue(PrismAiCore.parse("forget \"focus\"", apps) is PrismAiCore.Command.ForgetAlias)
